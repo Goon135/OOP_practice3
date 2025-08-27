@@ -21,9 +21,13 @@ class JournalPersistence:
         with open(filename, 'w') as file:
             file.write('\n'.join(journal.entries))
     @staticmethod        
-    def load(journal, filename):
+    def load(filename):
+        journal = Journal()
         with open(filename, 'r') as file:
             journal.entries = file.readlines()
+        if journal.entries:
+                journal.count = len(journal.entries)
+        return journal
     @staticmethod        
     def load_from_web(journal, uri):
         # Здесь был бы код для загрузки из интернета
@@ -85,39 +89,45 @@ print(rect.area(), sq.area())
 
 #Задача 4. Принцип разделения интерфейса (ISP)
 
-class Printable:
+from abc import ABC, abstractmethod
+
+class Printer(ABC):
+    @abstractmethod
     def print_document(self, document):
-        raise NotImplementedError
+        pass
 
-class Scannable:
+class Scanner(ABC):
+    @abstractmethod
     def scan_document(self):
-        raise NotImplementedError
-    
-class Faxable:
+        pass
+
+class FaxMachine(ABC):
+    @abstractmethod
     def fax_document(self, document):
-        raise NotImplementedError
+        pass
 
-class Copyable:
+class Copier(ABC):
+    @abstractmethod
     def copy_document(self):
-        raise NotImplementedError
+        pass
 
-class SimplePrinter(Printable):
+class SimplePrinter(Printer):
     def print_document(self, document):
         print(f"Printing: {document}")
 
-class SimpleScanner(Scannable):
+class SimpleScanner(Scanner):
     def scan_document(self, document):
         print(f'Scanning: {document}')
 
-class SimpleFaxer(Faxable):
+class SimpleFaxer(FaxMachine):
     def fax_document(self, document):
         print(f'Faxing: {document}')
 
-class SimpleCopier(Copyable):
+class SimpleCopier(Copier):
     def copy_document(self, document):
         print(f'Copying: {document}')
  
-class AllInOnePrinter(Printable, Scannable, Faxable, Copyable):
+class AllInOnePrinter(Printer, Scanner, FaxMachine, Copier):
     def print_document(self, document):
         print(f"Printing: {document}")
 
@@ -137,34 +147,78 @@ Printer.print_document(1)
 Printer_Ultra.copy_document(2)
 Printer_Ultra.fax_document(3)
 Printer_Ultra.print_document(4)
-Printer_Ultra.print_document(5)
+Printer_Ultra.scan_document(5)
 
 #Задача 5. Принцип инверсии зависимостей
 
-class Notifier:
-    def notify(self):
+
+# Создаем абстрактный интерфейс для отправки уведомлений
+class Notifier(ABC):
+    @abstractmethod
+    def send(self, recipient: str, message: str) -> None:
         pass
 
-class EmailSender(Notifier):
-    def notify(self, recipient, message):
+# Реализуем конкретные классы уведомлений
+class EmailNotifier(Notifier):
+    def send(self, recipient: str, message: str) -> None:
         print(f"Отправка email для {recipient}: {message}")
 
-class SMSSender(Notifier):
-    def notify(self, phone_number, message):
-        print(f"Отправка SMS на номер {phone_number}: {message}")
+class SMSNotifier(Notifier):
+    def send(self, recipient: str, message: str) -> None:
+        print(f"Отправка SMS на номер {recipient}: {message}")
 
+class PushNotifier(Notifier):
+    def send(self, recipient: str, message: str) -> None:
+        print(f"Отправка push-уведомления для {recipient}: {message}")
+
+# Модель пользователя
+class User:
+    def __init__(self, name, email, phone, preference):
+        self.name = name
+        self.email = email
+        self.phone = phone
+        self.contact_preference = preference
+
+# Сервис уведомлений, зависящий от абстракции
 class NotificationService:
-    def __init__(self, service):
-        self._service = service
+    def __init__(self, notifiers: dict[str, Notifier]):
+        # Зависим от абстракции (интерфейса Notifier), а не от конкретных реализаций
+        self.notifiers = notifiers
     
-    def notify_user(self, user, message):
-        self._service.notify(user, message)
+    def notify_user(self, user: User, message: str) -> None:
+        # Получаем нужный нотификатор по предпочтению пользователя
+        notifier = self.notifiers.get(user.contact_preference)
+        if notifier:
+            recipient = user.email if user.contact_preference == "email" else user.phone
+            notifier.send(recipient, message)
+        else:
+            print(f"Неизвестный способ уведомления: {user.contact_preference}")
+    
+    def add_notifier(self, preference: str, notifier: Notifier) -> None:
+        """Добавляем новый тип уведомлений без изменения основного кода"""
+        self.notifiers[preference] = notifier
 
-sms = SMSSender()
-email = EmailSender()
+email_notifier = EmailNotifier()
+sms_notifier = SMSNotifier()
+push_notifier = PushNotifier()
 
-notify_sms = NotificationService(sms)
-notify_email = NotificationService(email)
+notifiers = {
+        "email": email_notifier,
+        "sms": sms_notifier,
+        "push": push_notifier
+    }
 
-notify_sms.notify_user('+79991992121', 'Привет!!')
-notify_email.notify_user('Email@mail.ru', 'Приветики!!!!!')
+notification_service = NotificationService(notifiers)
+
+anna = User("Анна", "anna@email.com", "+79161234567", "email")
+boris = User("Борис", "boris@email.com", "+79169876543", "sms")
+viktoria = User("Виктория", "victoria@email.com", "+79165554433", "push")
+
+users = [anna, boris, viktoria]
+
+message = "Ваш заказ готов к получению!"
+
+for user in users:
+        print(f"Уведомление для {user.name} ({user.contact_preference}):")
+        notification_service.notify_user(user, message)
+        print()
